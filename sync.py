@@ -296,6 +296,12 @@ def check_job(job: Job) -> tuple[list[str], list[str]]:
             warnings.append("still has its own schedule: trigger, so it'll also run then")
         if POINTER not in text and not job.generated:
             warnings.append(f"doesn't mention {POINTER}, which starts it (add a comment)")
+        if not job.generated:
+            for name in jobs_checking_out_stale(workflow, job):
+                warnings.append(
+                    f"job {name!r} can push, but checks out without ref:, so a queued run won't"
+                    " see what the run before it pushed (add ref: ${{ github.ref_name }})"
+                )
 
     if problem := token_problem(job):
         errors.append(problem)
@@ -313,6 +319,56 @@ def fetch_workflow(job: Job) -> str | None:
     if result.returncode != 0:
         return None
     return result.stdout
+
+
+def jobs_checking_out_stale(workflow: dict, job: Job) -> list[str]:
+    """Jobs that can push to the repo but check it out without a ref:.
+
+    actions/checkout defaults to the commit the run was triggered at, so a run
+    that waited in the concurrency queue wouldn't see what the run before it
+    pushed. "Can push" means GITHUB_TOKEN can write contents: the job's
+    permissions, else the workflow's, else the repo's default. Pushes with
+    other credentials aren't detected.
+    """
+    stale = []
+    repo_default = None  # fetched only if some job has no permissions: at all
+    for name, spec in (workflow.get("jobs") or {}).items():
+        permissions = spec.get("permissions", workflow.get("permissions"))
+        if permissions is None:
+            if repo_default is None:
+                repo_default = default_workflow_permissions(job)
+            can_push = repo_default == "write"
+        else:
+            can_push = writes_contents(permissions)
+        if can_push and any(checks_out_without_ref(step, job) for step in spec.get("steps") or []):
+            stale.append(name)
+    return stale
+
+
+def writes_contents(permissions: str | dict) -> bool:
+    if isinstance(permissions, str):
+        return permissions == "write-all"
+    return permissions.get("contents") == "write"
+
+
+def checks_out_without_ref(step: dict, job: Job) -> bool:
+    if not str(step.get("uses", "")).startswith("actions/checkout@"):
+        return False
+    options = step.get("with") or {}
+    if options.get("repository", job.repo).lower() != job.repo.lower():
+        return False  # some other repo: not what this run pushes to
+    return "ref" not in options
+
+
+def default_workflow_permissions(job: Job) -> str:
+    """The repo's default GITHUB_TOKEN permissions, "read" or "write"."""
+    result = subprocess.run(
+        ["gh", "api", "--jq", ".default_workflow_permissions",
+         f"repos/{job.repo}/actions/permissions/workflow"],
+        capture_output=True, text=True,
+    )
+    # If we can't tell, assume write (older repos' default): at worst a needless warning.
+    return result.stdout.strip() if result.returncode == 0 else "write"
 
 
 def workflow_triggers(workflow: dict) -> list[str]:
