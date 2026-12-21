@@ -26,8 +26,10 @@ workflow needs:
   newsletter's ~last_sent~), also check out ~ref: ${{ github.ref_name }}~, so
   a queued run sees what the previous one pushed.
 - its own ~schedule:~ removed once the cron-job.org job is live
+- a comment pointing to https://github.com/punchagan/crons, so whoever reads
+  the workflow knows what starts it
 
-=sync.py= checks the first two (and warns about the third) by fetching the
+=sync.py= checks the first two (and warns about the other two) by fetching the
 workflow from GitHub with your =gh= login, so it checks what's pushed, not
 your local copy.
 
