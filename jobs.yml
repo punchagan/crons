@@ -18,12 +18,6 @@
 defaults:
   timezone: Asia/Kolkata
 
-# Env var holding the fine-grained token (Actions: read & write) for each
-# GitHub owner. Deliberately not GH_TOKEN, which the gh CLI would pick up.
-tokens:
-  punchagan: CRONS_GH_TOKEN_PUNCHAGAN
-  muse-amuse: CRONS_GH_TOKEN_MUSE_AMUSE
-
 jobs:
   newsletter:
     schedule: "10 10 * * 3"            # Wednesday 10:10 IST

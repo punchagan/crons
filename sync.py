@@ -10,7 +10,7 @@
     ./sync.py --apply --force  re-send every job, e.g. after rotating a token
     ./sync.py --apply --prune  also delete jobs that were removed from jobs.yml
 
-Needs CRONJOB_ORG_API_KEY, and the GitHub token env vars named in jobs.yml.
+Needs CRONJOB_ORG_API_KEY, and CRONS_GH_TOKEN_<OWNER> for each repo owner.
 Without the API key, it only runs the checks.
 """
 
@@ -35,6 +35,12 @@ TITLE_PREFIX = "[crons] "
 # Each workflow we start should say so, pointing here, so that whoever reads it
 # knows what starts it (and doesn't wonder why it has no schedule).
 POINTER = "github.com/punchagan/crons"
+
+# Each repo owner's fine-grained token (Actions: read & write) is in
+# CRONS_GH_TOKEN_<OWNER>, e.g. CRONS_GH_TOKEN_MUSE_AMUSE for muse-amuse. Owner
+# names are only letters, digits and hyphens, so this can't clash. Deliberately
+# not GH_TOKEN, which the gh CLI would pick up.
+TOKEN_ENV_PREFIX = "CRONS_GH_TOKEN_"
 
 CRONJOB_API = "https://api.cron-job.org"
 GITHUB_API = "https://api.github.com"
@@ -141,25 +147,22 @@ class Job:
 def load_jobs(path: Path) -> list[Job]:
     config = yaml.safe_load(path.read_text())
     default_timezone = (config.get("defaults") or {}).get("timezone", "UTC")
-    token_envs = config.get("tokens") or {}
 
     jobs = []
     for name, spec in (config.get("jobs") or {}).items():
         try:
-            jobs.append(job_from_spec(name, spec, default_timezone, token_envs))
+            jobs.append(job_from_spec(name, spec, default_timezone))
         except (ConfigError, KeyError) as error:
             sys.exit(f"jobs.yml, job {name!r}: {error}")
     return jobs
 
 
-def job_from_spec(name: str, spec: dict, default_timezone: str, token_envs: dict) -> Job:
+def job_from_spec(name: str, spec: dict, default_timezone: str) -> Job:
     if "github" not in spec:
         raise ConfigError("needs github: (owner/repo)")
     if "ref" not in spec:
         raise ConfigError("needs a ref: (the branch to run the workflow on)")
     owner = spec["github"].split("/")[0]
-    if owner not in token_envs:
-        raise ConfigError(f"no token env var for {owner!r} under tokens:")
 
     job = Job(
         name=name,
@@ -168,7 +171,7 @@ def job_from_spec(name: str, spec: dict, default_timezone: str, token_envs: dict
         repo=spec["github"],
         workflow=spec["workflow"],
         ref=spec["ref"],
-        token_env=token_envs[owner],
+        token_env=token_env_for(owner),
         inputs=spec.get("inputs") or {},
         enabled=spec.get("enabled", True),
         notify_after=int(spec.get("notify_after", 1)),
@@ -177,6 +180,10 @@ def job_from_spec(name: str, spec: dict, default_timezone: str, token_envs: dict
     # Parse the schedule now, so a typo fails here and not halfway through a sync.
     cron_to_cronjob_schedule(job.schedule, job.timezone)
     return job
+
+
+def token_env_for(owner: str) -> str:
+    return TOKEN_ENV_PREFIX + owner.upper().replace("-", "_")
 
 
 class ConfigError(Exception):

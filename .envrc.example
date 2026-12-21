@@ -1,4 +1,5 @@
 # Copy to .envrc (gitignored) and `direnv allow`.
+# One CRONS_GH_TOKEN_<OWNER> per repo owner: uppercase, with - as _.
 export CRONJOB_ORG_API_KEY=...          # cron-job.org Console -> Settings -> API
 export CRONS_GH_TOKEN_PUNCHAGAN=...     # fine-grained, owner punchagan, Actions: read & write
 export CRONS_GH_TOKEN_MUSE_AMUSE=...    # fine-grained, owner muse-amuse, Actions: read & write
