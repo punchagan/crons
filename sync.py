@@ -343,29 +343,49 @@ def has_concurrency_group(workflow: dict) -> bool:
     return bool(jobs) and all("concurrency" in job for job in jobs)
 
 
+# A branch name git doesn't allow (it has ".."), so it can never exist.
+IMPOSSIBLE_BRANCH = "crons..write-check"
+
+
 def token_problem(job: Job) -> str | None:
-    """Can the job's token see its workflow? That catches tokens that are
-    unset, expired, or don't cover the repo. It can't tell whether the token
-    may also *start* the workflow: that shows at the first scheduled run."""
+    """Can the job's token start its workflow? Two requests, neither of which
+    starts anything:
+
+    1. Read the workflow. Catches tokens that are unset, expired, or don't
+       cover the repo.
+    2. Ask GitHub to start the workflow on a branch that can't exist. GitHub
+       checks permission first: without Actions write it answers 403; with
+       it, 422 "No ref found", and nothing runs. (Tried both, Dec 2026.)
+    """
     if not job.token:
         return f"${job.token_env} is not set"
+
+    workflow_url = f"{GITHUB_API}/repos/{job.repo}/actions/workflows/{job.workflow}"
+    headers = {**GITHUB_HEADERS, "Authorization": f"Bearer {job.token}"}
     try:
-        response = requests.get(
-            f"{GITHUB_API}/repos/{job.repo}/actions/workflows/{job.workflow}",
-            headers={**GITHUB_HEADERS, "Authorization": f"Bearer {job.token}"},
-            timeout=30,
-        )
+        read = requests.get(workflow_url, headers=headers, timeout=30)
+        if read.ok:
+            start = requests.post(
+                f"{workflow_url}/dispatches", json={"ref": IMPOSSIBLE_BRANCH},
+                headers=headers, timeout=30,
+            )
     except requests.RequestException as error:
         return f"can't reach GitHub to check ${job.token_env}: {error}"
 
-    if response.status_code == 401:
+    if read.status_code == 401:
         return f"${job.token_env} is invalid or expired"
-    if response.status_code == 403:
+    if read.status_code == 403:
         return f"${job.token_env} lacks the Actions permission"
-    if response.status_code == 404:
+    if read.status_code == 404:
         return f"${job.token_env} doesn't cover {job.repo}"
-    if not response.ok:
-        return f"${job.token_env}: GitHub said HTTP {response.status_code}"
+    if not read.ok:
+        return f"${job.token_env}: GitHub said HTTP {read.status_code}"
+
+    if start.status_code == 403:
+        return f"${job.token_env} can read but not start workflows (needs Actions: read and write)"
+    if start.status_code != 422:
+        # Anything else is unexpected. A 2xx would mean something started.
+        return f"${job.token_env}: unexpected HTTP {start.status_code} to the write check"
     return None
 
 
