@@ -1,0 +1,42 @@
+# Scheduled jobs, run by cron-job.org. Apply with: ./sync.py --apply
+#
+# Schedules are standard 5-field cron (minute hour day-of-month month
+# day-of-week), in `timezone` (default below). Day-of-month and day-of-week
+# can't both be restricted in one job.
+#
+# Kinds of job:
+#   github: owner/repo + workflow: file.yml  -> POSTs a workflow_dispatch
+#       (the workflow must have `workflow_dispatch:` and a `concurrency:`
+#       group; sync.py checks both before applying)
+#   url: https://...                         -> plain GET of a URL
+#
+# github jobs also need ref: (the branch to run the workflow on).
+# Optional per job: timezone, inputs (workflow_dispatch inputs), enabled,
+# notify_after (failures before cron-job.org emails, default 1),
+# allow_schedule (true = don't warn that the workflow still has its own
+# `schedule:` trigger).
+
+defaults:
+  timezone: Asia/Kolkata
+
+# Env var holding the fine-grained token (Actions: read & write) for each
+# GitHub owner. Deliberately not GH_TOKEN, which the gh CLI would pick up.
+tokens:
+  punchagan: CRONS_GH_TOKEN_PUNCHAGAN
+  muse-amuse: CRONS_GH_TOKEN_MUSE_AMUSE
+
+jobs:
+  newsletter:
+    schedule: "10 10 * * 3"            # Wednesday 10:10 IST
+    github: punchagan/punchagan.muse-amuse.in
+    workflow: newsletter.yml
+    ref: master
+
+  upptime:
+    schedule: "*/10 * * * *"
+    github: muse-amuse/status
+    workflow: uptime.yml
+    ref: master
+    # Upptime regenerates its workflows from .upptimerc.yml, which always
+    # sets some schedule; relax it there (workflowSchedule.uptime) instead.
+    allow_schedule: true

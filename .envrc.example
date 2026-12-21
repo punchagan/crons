@@ -1,0 +1,4 @@
+# Copy to .envrc (gitignored) and `direnv allow`.
+export CRONJOB_ORG_API_KEY=...          # cron-job.org Console -> Settings -> API
+export CRONS_GH_TOKEN_PUNCHAGAN=...     # fine-grained, owner punchagan, Actions: read & write
+export CRONS_GH_TOKEN_MUSE_AMUSE=...    # fine-grained, owner muse-amuse, Actions: read & write
